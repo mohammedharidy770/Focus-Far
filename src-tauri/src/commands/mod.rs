@@ -212,6 +212,96 @@ pub fn check_doh_status(state: State<'_, AppState>) -> DohDiagnosticsResult {
     inspect_windows_doh_policies(block_doh)
 }
 
+
+#[tauri::command]
+pub fn pause_focus_session(state: State<'_, AppState>, id: String) -> Result<FocusSession, String> {
+    let conn = state.db.lock().map_err(|_| "Database lock unavailable".to_string())?;
+    let (allow_pause, ends_at): (i64, String) = conn.query_row(
+        "SELECT allow_pause, ends_at FROM focus_sessions WHERE id = ?1 AND status = 'active'",
+        rusqlite::params![id], |r| Ok((r.get(0)?, r.get(1)?))
+    ).map_err(|_| "Active session not found".to_string())?;
+    if allow_pause != 1 { return Err("Pause is disabled for this session.".into()); }
+    let end = chrono::DateTime::parse_from_rfc3339(&ends_at).map_err(|e| e.to_string())?.with_timezone(&chrono::Utc);
+    let remaining = (end - chrono::Utc::now()).num_seconds().max(0);
+    conn.execute(
+        "UPDATE focus_sessions SET status = 'paused', remaining_seconds = ?1, paused_at = ?2 WHERE id = ?3",
+        rusqlite::params![remaining, chrono::Utc::now().to_rfc3339(), id]
+    ).map_err(|e| e.to_string())?;
+    drop(conn);
+    state.web_blocker.stop_dns_proxy();
+    state.app_blocker.stop_process_guard();
+    let _ = restore_windows_hosts();
+    let _ = restore_windows_dns(&state.db);
+    reconcile_active_session(&state.db).ok_or_else(|| "Unable to read paused session".into())
+}
+
+#[tauri::command]
+pub fn resume_focus_session(state: State<'_, AppState>, id: String) -> Result<FocusSession, String> {
+    let conn = state.db.lock().map_err(|_| "Database lock unavailable".to_string())?;
+    let remaining: i64 = conn.query_row(
+        "SELECT remaining_seconds FROM focus_sessions WHERE id = ?1 AND status = 'paused'",
+        rusqlite::params![id], |r| r.get(0)
+    ).map_err(|_| "Paused session not found".to_string())?;
+    if remaining <= 0 { return Err("Session has no remaining time.".into()); }
+    let now = chrono::Utc::now();
+    let ends_at = (now + chrono::Duration::seconds(remaining)).to_rfc3339();
+    conn.execute(
+        "UPDATE focus_sessions SET status = 'active', started_at = COALESCE(started_at, ?1), ends_at = ?2, paused_at = NULL WHERE id = ?3",
+        rusqlite::params![now.to_rfc3339(), ends_at, id]
+    ).map_err(|e| e.to_string())?;
+    drop(conn);
+    crate::scheduler::engage_protection(&state.db, &state.web_blocker, &state.app_blocker);
+    reconcile_active_session(&state.db).ok_or_else(|| "Unable to read resumed session".into())
+}
+
+#[tauri::command]
+pub fn get_session_history(state: State<'_, AppState>) -> Result<Vec<serde_json::Value>, String> {
+    let conn = state.db.lock().map_err(|_| "Database lock unavailable".to_string())?;
+    let mut stmt = conn.prepare(
+        "SELECT id, session_name, planned_minutes, actual_minutes, status, strict_mode, blocked_attempts, started_at, ended_at FROM session_history ORDER BY ended_at DESC LIMIT 500"
+    ).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map([], |r| Ok(serde_json::json!({
+        "id": r.get::<_, String>(0)?,
+        "session_name": r.get::<_, String>(1)?,
+        "planned_minutes": r.get::<_, i64>(2)?,
+        "actual_minutes": r.get::<_, i64>(3)?,
+        "status": r.get::<_, String>(4)?,
+        "strict_mode": r.get::<_, i64>(5)? == 1,
+        "blocked_attempts": r.get::<_, i64>(6)?,
+        "started_at": r.get::<_, String>(7)?,
+        "ended_at": r.get::<_, String>(8)?
+    }))).map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_categories(state: State<'_, AppState>) -> Result<Vec<serde_json::Value>, String> {
+    let conn = state.db.lock().map_err(|_| "Database lock unavailable".to_string())?;
+    let mut stmt = conn.prepare("SELECT id, name, name_ar, description, enabled, sort_order FROM categories ORDER BY sort_order ASC")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt.query_map([], |r| Ok(serde_json::json!({
+        "id": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)?,
+        "name_ar": r.get::<_, String>(2)?, "description": r.get::<_, String>(3)?,
+        "enabled": r.get::<_, i64>(4)? == 1, "sort_order": r.get::<_, i64>(5)?
+    }))).map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_blocked_domains(state: State<'_, AppState>) -> Result<Vec<serde_json::Value>, String> {
+    let conn = state.db.lock().map_err(|_| "Database lock unavailable".to_string())?;
+    let mut stmt = conn.prepare("SELECT id, domain, category_id, match_type, enabled, rule_scope, group_id, notes, created_at FROM blocked_domains ORDER BY created_at DESC, id DESC")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt.query_map([], |r| Ok(serde_json::json!({
+        "id": r.get::<_, i64>(0)?, "domain": r.get::<_, String>(1)?,
+        "category_id": r.get::<_, String>(2)?, "match_type": r.get::<_, String>(3)?,
+        "enabled": r.get::<_, i64>(4)? == 1, "rule_scope": r.get::<_, String>(5)?,
+        "group_id": r.get::<_, Option<String>>(6)?, "notes": r.get::<_, String>(7)?,
+        "created_at": r.get::<_, String>(8)?
+    }))).map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn scan_installed_applications() -> Vec<InstalledAppInfo> {
     discover_installed_windows_apps()
