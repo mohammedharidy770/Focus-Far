@@ -45,6 +45,11 @@ jobs:
           ! grep -q '%BASE_URL%' dist/index.html
           grep -q 'assets/' dist/index.html
 
+      - name: Set GitHub Pages source to GitHub Actions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method PUT "repos/${GITHUB_REPOSITORY}/pages" -f build_type=workflow
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
