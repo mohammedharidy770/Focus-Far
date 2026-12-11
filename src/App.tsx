@@ -1,0 +1,484 @@
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { TopBar } from './components/TopBar';
+import { OverviewPage } from './pages/OverviewPage';
+import { focusBridge } from './services/bridge';
+import type {
+  ActivePage,
+  AllowedDomainRecord,
+  AppSettings,
+  ApplicationGroupRecord,
+  BlockedApplicationRecord,
+  BlockedDomainRecord,
+  CategoryRecord,
+  FocusMissionRecord,
+  LanguageCode,
+  RenderQuality,
+  RuntimeProtectionState,
+  ScheduleRecord,
+  StartSessionPayload,
+  StatisticsSummary,
+} from './types/focus';
+import { ambientSound } from './utils/ambientAudio';
+import { t } from './utils/i18n';
+import { formatEmbeddedNumbers } from './utils/numerals';
+import {
+  playCompletionChime,
+  playPhaseTransitionChime,
+  sendDesktopNotification,
+} from './utils/sound';
+
+const TropicalIslandScene = lazy(() =>
+  import('./three/TropicalIslandScene').then((m) => ({ default: m.TropicalIslandScene }))
+);
+const BlocklistPage = lazy(() =>
+  import('./pages/BlocklistPage').then((m) => ({ default: m.BlocklistPage }))
+);
+const SchedulesPage = lazy(() =>
+  import('./pages/SchedulesPage').then((m) => ({ default: m.SchedulesPage }))
+);
+const IntelligencePage = lazy(() =>
+  import('./pages/IntelligencePage').then((m) => ({ default: m.IntelligencePage }))
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
+
+const DEFAULT_SETTINGS: AppSettings = {
+  language: 'en',
+  numeral_system: 'en',
+  render_quality: 'auto',
+  island_lighting: 'auto',
+  notifications_enabled: true,
+  sound_alerts_enabled: true,
+  ambient_sound: 'off',
+  ambient_volume: 0.35,
+  daily_goal_minutes: 120,
+  block_short_form_feeds: true,
+  youtube_edu_mode: false,
+  block_doh_endpoints: true,
+  launch_on_startup: false,
+  minimize_to_tray: true,
+  dns_proxy_port: 53,
+  ipv6_blocking: true,
+  flush_dns_on_start: true,
+  process_poll_interval_ms: 1500,
+  strict_prevent_close: true,
+  backup_dns_primary: '1.1.1.1',
+  backup_dns_secondary: '8.8.8.8',
+};
+
+export default function App() {
+  const [activePage, setActivePage] = useState<ActivePage>('overview');
+  const [runtime, setRuntime] = useState<RuntimeProtectionState | null>(null);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [categories, setCategories] = useState<CategoryRecord[]>([]);
+  const [domains, setDomains] = useState<BlockedDomainRecord[]>([]);
+  const [allowlist, setAllowlist] = useState<AllowedDomainRecord[]>([]);
+  const [applications, setApplications] = useState<BlockedApplicationRecord[]>([]);
+  const [appGroups, setAppGroups] = useState<ApplicationGroupRecord[]>([]);
+  const [schedules, setSchedules] = useState<ScheduleRecord[]>([]);
+  const [missions, setMissions] = useState<FocusMissionRecord[]>([]);
+  const [stats, setStats] = useState<StatisticsSummary | null>(null);
+
+  const [remainingSeconds, setRemainingSeconds] = useState(0);
+  const [phaseRemainingSeconds, setPhaseRemainingSeconds] = useState(0);
+  const [clockText, setClockText] = useState('');
+  const [compassBearing, setCompassBearing] = useState(315);
+  const completingRef = useRef(false);
+  const phaseSyncRef = useRef(false);
+  const prevGoalMetRef = useRef(false);
+
+  const loadAll = useCallback(async () => {
+    const [rt, st, cats, doms, allows, apps, grps, schs, msn, stat] = await Promise.all([
+      focusBridge.getRuntimeState(),
+      focusBridge.getSettings(),
+      focusBridge.getCategories(),
+      focusBridge.getBlockedDomains(),
+      focusBridge.getAllowlist(),
+      focusBridge.getApplications(),
+      focusBridge.getAppGroups(),
+      focusBridge.getSchedules(),
+      focusBridge.getMissions(),
+      focusBridge.getStatistics(),
+    ]);
+    setRuntime(rt);
+    setSettings(st);
+    setCategories(cats);
+    setDomains(doms);
+    setAllowlist(allows);
+    setApplications(apps);
+    setAppGroups(grps);
+    setSchedules(schs);
+    setMissions(msn);
+    setStats(stat);
+    prevGoalMetRef.current = rt.today_focus_minutes >= rt.daily_goal_minutes;
+
+    if (rt.active_session) {
+      setRemainingSeconds(rt.active_session.remaining_seconds);
+      setPhaseRemainingSeconds(rt.active_session.phase_remaining_seconds);
+    } else {
+      setRemainingSeconds(0);
+      setPhaseRemainingSeconds(0);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAll();
+    const poll = setInterval(() => {
+      if (document.hidden) return;
+      focusBridge
+        .getRuntimeState()
+        .then((rt) => {
+          setRuntime(rt);
+          if (rt.active_session) {
+            setRemainingSeconds(rt.active_session.remaining_seconds);
+            setPhaseRemainingSeconds(rt.active_session.phase_remaining_seconds);
+          }
+        })
+        .catch(() => {});
+    }, 30000);
+    return () => clearInterval(poll);
+  }, [loadAll]);
+
+  useEffect(() => {
+    const lang: LanguageCode = settings.language;
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  }, [settings.language]);
+
+  useEffect(() => {
+    if (settings.ambient_sound === 'off') {
+      ambientSound.stop();
+    } else {
+      ambientSound.setVolume(settings.ambient_volume);
+    }
+  }, [settings.ambient_sound, settings.ambient_volume]);
+
+  useEffect(() => {
+    return () => ambientSound.stop();
+  }, []);
+
+  useEffect(() => {
+    const updateTicks = () => {
+      if (!document.hidden) {
+        const now = new Date();
+        const rawClock = now.toLocaleString(settings.language === 'ar' ? 'ar-EG' : 'en-US', {
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          numberingSystem: 'latn',
+        });
+        setClockText(formatEmbeddedNumbers(rawClock, settings.numeral_system));
+      }
+
+      const session = runtime?.active_session;
+      if (session && session.status === 'active' && session.ends_at) {
+        const diff = Math.max(0, Math.ceil((Date.parse(session.ends_at) - Date.now()) / 1000));
+        setRemainingSeconds(diff);
+
+        const phaseEnd = session.phase_ends_at ? Date.parse(session.phase_ends_at) : Date.parse(session.ends_at);
+        const phaseDiff = Math.max(0, Math.ceil((phaseEnd - Date.now()) / 1000));
+        setPhaseRemainingSeconds(phaseDiff);
+
+        // Trigger Pomodoro phase sync cleanly on phase expiry before full completion
+        if (
+          diff > 1 &&
+          session.mode === 'pomodoro' &&
+          phaseDiff <= 0 &&
+          !phaseSyncRef.current &&
+          !completingRef.current
+        ) {
+          phaseSyncRef.current = true;
+          loadAll()
+            .then(() => {
+              if (settings.sound_alerts_enabled) playPhaseTransitionChime();
+              if (settings.notifications_enabled) {
+                sendDesktopNotification(
+                  'Focus Far',
+                  settings.language === 'ar'
+                    ? 'تم الانتقال إلى جولة التركيز التالية.'
+                    : 'Pomodoro round transitioned.'
+                );
+              }
+            })
+            .finally(() => {
+              phaseSyncRef.current = false;
+            });
+        }
+
+        if (diff <= 0 && !completingRef.current) {
+          completingRef.current = true;
+          focusBridge
+            .completeSession(session.id)
+            .then(async () => {
+              const wasGoalMet = prevGoalMetRef.current;
+              await loadAll();
+              if (settings.sound_alerts_enabled) playCompletionChime();
+              if (settings.notifications_enabled) {
+                const updatedRt = await focusBridge.getRuntimeState().catch(() => null);
+                const reachedGoalNow =
+                  !wasGoalMet &&
+                  updatedRt !== null &&
+                  updatedRt.today_focus_minutes >= updatedRt.daily_goal_minutes;
+                sendDesktopNotification(
+                  'Focus Far',
+                  settings.language === 'ar'
+                    ? reachedGoalNow
+                      ? `اكتملت جلسة "${session.name}" — تم تحقيق هدف التركيز اليومي!`
+                      : `اكتملت جلسة "${session.name}".`
+                    : reachedGoalNow
+                    ? `${session.name} completed — Daily Focus Goal achieved!`
+                    : `${session.name} completed.`
+                );
+              }
+            })
+            .catch(() => loadAll())
+            .finally(() => {
+              completingRef.current = false;
+            });
+        }
+      }
+    };
+
+    updateTicks();
+    const timer = setInterval(updateTicks, 1000);
+    return () => clearInterval(timer);
+  }, [
+    runtime?.active_session,
+    settings.language,
+    settings.numeral_system,
+    settings.notifications_enabled,
+    settings.sound_alerts_enabled,
+    loadAll,
+  ]);
+
+  const handleStartSession = async (payload: StartSessionPayload) => {
+    await focusBridge.startSession(payload);
+    await loadAll();
+  };
+
+  const handleUpdateSettings = async (patch: Partial<AppSettings>) => {
+    if (patch.ambient_sound !== undefined) {
+      ambientSound.start(patch.ambient_sound, patch.ambient_volume ?? settings.ambient_volume);
+    } else if (patch.ambient_volume !== undefined && settings.ambient_sound !== 'off') {
+      ambientSound.start(settings.ambient_sound, patch.ambient_volume);
+    }
+    const updated = await focusBridge.updateSettings(patch);
+    setSettings(updated);
+    if (patch.daily_goal_minutes !== undefined) {
+      await loadAll();
+    }
+  };
+
+  const dict = t(settings.language);
+  const activeSession = runtime?.active_session ?? null;
+  const isProtectionActive = Boolean(runtime?.protection_active);
+  const isBreakPhase = activeSession?.mode === 'pomodoro' && activeSession.pomodoro_phase === 'break';
+  const isSessionLocked = Boolean(activeSession);
+
+  useEffect(() => {
+    if (isSessionLocked && activePage !== 'overview') {
+      setActivePage('overview');
+    }
+  }, [isSessionLocked, activePage]);
+
+  const handleGuardedNavigate = useCallback(
+    (page: ActivePage) => {
+      if (isSessionLocked && page !== 'overview') return;
+      setActivePage(page);
+    },
+    [isSessionLocked]
+  );
+
+  return (
+    <div className="relative min-h-screen bg-[#0B100D] text-[#E8E4D7] flex flex-col overflow-x-hidden">
+      {/* 3D Tropical Island Environment */}
+      <Suspense fallback={<div className="fixed inset-0 z-0 bg-[#0B100D]" aria-hidden="true" />}>
+        <TropicalIslandScene
+          quality={settings.render_quality}
+          lightingMode={settings.island_lighting}
+          completedSessions={runtime?.completed_sessions_count ?? 0}
+          sessionActive={isProtectionActive}
+          paused={activePage !== 'overview'}
+          onBearingChange={setCompassBearing}
+        />
+      </Suspense>
+
+      {activePage !== 'overview' && (
+        <div
+          className="pointer-events-none fixed inset-0 z-[5] topo-contours"
+          style={{
+            background:
+              'radial-gradient(ellipse 80% 55% at 50% 10%, rgba(212, 106, 52, 0.08), transparent 65%), linear-gradient(180deg, rgba(11,16,13,0.72) 0%, rgba(11,16,13,0.82) 100%)',
+          }}
+          aria-hidden="true"
+        />
+      )}
+
+      <TopBar
+        activePage={activePage}
+        onNavigate={handleGuardedNavigate}
+        language={settings.language}
+        numeralSystem={settings.numeral_system}
+        runtime={runtime}
+        remainingSeconds={remainingSeconds}
+        onPrimaryAction={() => handleGuardedNavigate('overview')}
+      />
+
+      {/* Quiet Workspace Utility Strip */}
+      <div className="relative z-20 border-b border-[#C8B995]/10 bg-[#0B100D]/72">
+        <div className="mx-auto flex w-full max-w-[1360px] flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-1.5 text-xs text-[#858A80]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={
+                isProtectionActive
+                  ? 'font-semibold text-[#D46A34]'
+                  : isBreakPhase
+                  ? 'font-semibold text-[#C8B995]'
+                  : 'text-[#C8B995]'
+              }
+            >
+              {isProtectionActive
+                ? dict.header.protectionActive
+                : isBreakPhase
+                ? dict.header.protectionBreak
+                : dict.header.protectionIdle}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono-tabular text-[#C8B995]/90">{clockText}</span>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              title={dict.settings.numeralSystem}
+              onClick={() =>
+                handleUpdateSettings({
+                  numeral_system: settings.numeral_system === 'abjad' ? 'en' : 'abjad',
+                })
+              }
+              className={`text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                settings.numeral_system === 'abjad'
+                  ? 'text-[#D46A34]'
+                  : 'text-[#C8B995] hover:text-[#E8E4D7]'
+              }`}
+            >
+              {settings.numeral_system === 'abjad'
+                ? settings.language === 'ar'
+                  ? 'الأرقام: أبجد هوز'
+                  : 'Numerals: أبجد'
+                : settings.language === 'ar'
+                ? 'الأرقام: قياسية (٠–٩)'
+                : 'Numerals: 0–9'}
+            </button>
+
+            <span aria-hidden="true" className="text-[#C8B995]/25">
+              |
+            </span>
+
+            <button
+              type="button"
+              onClick={() => handleUpdateSettings({ language: settings.language === 'en' ? 'ar' : 'en' })}
+              className="text-xs font-medium text-[#C8B995] hover:text-[#E8E4D7] transition-colors whitespace-nowrap shrink-0"
+            >
+              {settings.language === 'en' ? 'العربية' : 'التبديل للإنجليزية'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Animated Page Transitions */}
+      <main className="relative z-10 flex-1">
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activePage}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+          >
+            {activePage === 'overview' && (
+              <OverviewPage
+                language={settings.language}
+                numeralSystem={settings.numeral_system}
+                runtime={runtime}
+                settings={settings}
+                remainingSeconds={remainingSeconds}
+                phaseRemainingSeconds={phaseRemainingSeconds}
+                groups={appGroups}
+                missions={missions}
+                renderQuality={settings.render_quality}
+                compassBearing={compassBearing}
+                onChangeQuality={(q: RenderQuality) => handleUpdateSettings({ render_quality: q })}
+                onUpdateSettings={handleUpdateSettings}
+                onStartSession={handleStartSession}
+                onRefresh={loadAll}
+                onOpenBlocklist={() => setActivePage('blocklist')}
+                onOpenSchedules={() => setActivePage('schedules')}
+              />
+            )}
+
+            <Suspense
+              fallback={
+                <div className="mx-auto max-w-[1360px] px-6 py-12 text-xs text-[#858A80]">
+                  {settings.language === 'ar' ? 'جاري التحميل...' : 'Loading...'}
+                </div>
+              }
+            >
+              {activePage === 'blocklist' && (
+                <BlocklistPage
+                  language={settings.language}
+                  numeralSystem={settings.numeral_system}
+                  settings={settings}
+                  categories={categories}
+                  domains={domains}
+                  allowlist={allowlist}
+                  applications={applications}
+                  appGroups={appGroups}
+                  activeSession={activeSession}
+                  remainingSeconds={remainingSeconds}
+                  strictActive={Boolean(runtime?.active_session)}
+                  onUpdateSettings={handleUpdateSettings}
+                  onRefresh={loadAll}
+                />
+              )}
+
+              {activePage === 'schedules' && (
+                <SchedulesPage
+                  language={settings.language}
+                  numeralSystem={settings.numeral_system}
+                  schedules={schedules}
+                  appGroups={appGroups}
+                  sessionLocked={Boolean(runtime?.active_session)}
+                  onRefresh={loadAll}
+                />
+              )}
+
+              {activePage === 'intelligence' && (
+                <IntelligencePage
+                  language={settings.language}
+                  numeralSystem={settings.numeral_system}
+                  stats={stats}
+                />
+              )}
+
+              {activePage === 'settings' && (
+                <SettingsPage
+                  language={settings.language}
+                  settings={settings}
+                  sessionLocked={Boolean(runtime?.active_session)}
+                  onUpdateSettings={handleUpdateSettings}
+                  onRefreshAll={loadAll}
+                />
+              )}
+            </Suspense>
+          </motion.div>
+        </AnimatePresence>
+      </main>
+    </div>
+  );
+}

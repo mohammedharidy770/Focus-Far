@@ -1,0 +1,114 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    --ff-bg-jungle: #0b100d;
+    --ff-bg-obsidian: #111713;
+    --ff-olive: #353f2d;
+    --ff-muted-green: #687456;
+    --ff-beige: #c8b995;
+    --ff-paper: #e8e4d7;
+    --ff-orange: #d46a34;
+    --ff-gray: #858a80;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: #0b100d;
+    color: #e8e4d7;
+    font-family: "IBM Plex Sans", "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+  }
+
+  [dir="rtl"] body,
+  [dir="rtl"] #root {
+    font-family: "IBM Plex Sans Arabic", "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  }
+}
+
+.font-display {
+  font-family: "Rajdhani", "IBM Plex Sans Arabic", sans-serif;
+}
+
+.font-mono-tabular {
+  font-family: "JetBrains Mono", "IBM Plex Sans Arabic", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle film grain */
+.tactical-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+}
+
+/* Subtle topographic map contour lines inspired by Far Cry 3 tactical maps */
+.topo-contours {
+  background-image: url("data:image/svg+xml,%3Csvg width='360' height='360' viewBox='0 0 360 360' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23c8b995' stroke-opacity='0.045' stroke-width='1'%3E%3Cpath d='M-20 80 C 40 20, 120 120, 190 60 C 260 0, 320 90, 390 40'/%3E%3Cpath d='M-20 140 C 60 70, 140 175, 220 110 C 290 55, 340 145, 390 100'/%3E%3Cpath d='M-20 210 C 70 150, 160 240, 240 180 C 310 130, 350 210, 390 175'/%3E%3Cpath d='M-20 280 C 80 220, 170 310, 260 250 C 330 200, 360 280, 390 250'/%3E%3Cellipse cx='120' cy='210' rx='65' ry='38'/%3E%3Cellipse cx='120' cy='210' rx='38' ry='21'/%3E%3Cellipse cx='275' cy='95' rx='52' ry='28'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+/* Crisp obsidian command surface (single-elevation hairline panel, no nested blur) */
+.tactical-surface {
+  position: relative;
+  background: linear-gradient(180deg, rgba(16, 24, 19, 0.88) 0%, rgba(11, 16, 13, 0.94) 100%);
+  border: 1px solid rgba(200, 185, 149, 0.16);
+  border-radius: 4px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42);
+}
+
+.tactical-surface-solid {
+  position: relative;
+  background-color: #111713;
+  border: 1px solid rgba(200, 185, 149, 0.16);
+  border-radius: 4px;
+}
+
+/* Subtle tactical corner reticle brackets */
+.tactical-corners {
+  position: relative;
+}
+.tactical-corners::before,
+.tactical-corners::after {
+  content: "";
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  pointer-events: none;
+}
+.tactical-corners::before {
+  top: -1px;
+  left: -1px;
+  border-top: 1.5px solid rgba(212, 106, 52, 0.68);
+  border-left: 1.5px solid rgba(212, 106, 52, 0.68);
+}
+.tactical-corners::after {
+  bottom: -1px;
+  right: -1px;
+  border-bottom: 1.5px solid rgba(212, 106, 52, 0.68);
+  border-right: 1.5px solid rgba(212, 106, 52, 0.68);
+}
+
+/* Custom slim scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0b100d;
+}
+::-webkit-scrollbar-thumb {
+  background: #353f2d;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #687456;
+}

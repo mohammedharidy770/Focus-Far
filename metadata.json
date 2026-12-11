@@ -1,0 +1,6 @@
+{
+  "name": "Focus Far",
+  "description": "Tactical Windows desktop focus and system-wide website and application blocking suite inspired by tropical field operations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
