@@ -446,7 +446,7 @@ export const TropicalIslandScene: React.FC<TropicalIslandSceneProps> = ({
     );
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = quality === 'high' && !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
 
     const canvasEl = renderer.domElement;
     canvasEl.style.width = '100%';
