@@ -38,5 +38,8 @@ jobs:
       - name: Frontend production build
         run: npm run build
 
+      - name: Generate Tauri app icons
+        run: npx tauri icon public/favicon.svg --output src-tauri/icons
+
       - name: Rust Windows compile check
         run: cargo check --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
