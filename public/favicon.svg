@@ -1,6 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#0B100D"/>
-  <path d="M12 18h40v8H21v7h25v8H21v13h-9V18Z" fill="#C8B995"/>
-  <path d="M40 35h12v19H40z" fill="#B9683C"/>
-  <path d="M40 35h12" stroke="#E8E4D7" stroke-width="2"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="64" y1="36" x2="448" y2="476" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#17231D"/>
+      <stop offset="1" stop-color="#070B09"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="132" y1="120" x2="372" y2="390" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F0EBDD"/>
+      <stop offset="1" stop-color="#BDB69F"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="326" y1="112" x2="408" y2="194" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E6A06C"/>
+      <stop offset="1" stop-color="#B9683C"/>
+    </linearGradient>
+    <filter id="shadow" x="70" y="70" width="372" height="372" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="12"/>
+    </filter>
+  </defs>
+  <rect x="12" y="12" width="488" height="488" rx="112" fill="url(#bg)"/>
+  <rect x="13" y="13" width="486" height="486" rx="111" stroke="#D8D1BE" stroke-opacity=".12" stroke-width="2"/>
+  <circle cx="256" cy="256" r="153" stroke="#B8C5B8" stroke-opacity=".10" stroke-width="2"/>
+  <circle cx="256" cy="256" r="119" stroke="#B8C5B8" stroke-opacity=".16" stroke-width="2" stroke-dasharray="5 13"/>
+  <path d="M151 155H359" stroke="#B9683C" stroke-opacity=".2" stroke-width="2"/>
+  <path d="M151 357H359" stroke="#B9683C" stroke-opacity=".2" stroke-width="2"/>
+  <path d="M256 104V408" stroke="#B8C5B8" stroke-opacity=".08" stroke-width="2"/>
+  <path d="M147 374L147 138L366 138" stroke="#B9683C" stroke-opacity=".22" stroke-width="24" stroke-linecap="round" stroke-linejoin="round" filter="url(#shadow)"/>
+  <path d="M151 365V147H354" fill="none" stroke="url(#mark)" stroke-width="43" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M151 251H302" stroke="url(#mark)" stroke-width="39" stroke-linecap="round"/>
+  <path d="M301 251V365" stroke="url(#mark)" stroke-width="39" stroke-linecap="round"/>
+  <circle cx="365" cy="147" r="40" fill="#101913" stroke="url(#accent)" stroke-width="13"/>
+  <circle cx="365" cy="147" r="11" fill="#E6A06C"/>
+  <path d="M365 85V101M427 147H411M365 209V193M303 147H319" stroke="#E6A06C" stroke-opacity=".75" stroke-width="5" stroke-linecap="round"/>
 </svg>
