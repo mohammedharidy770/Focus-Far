@@ -114,7 +114,7 @@ pub fn start_focus_session(
     {
         let conn = state.db.lock().expect("SQLite lock");
         conn.execute(
-            "INSERT INTO focus_sessions (id, name, mode, duration_minutes, remaining_seconds, pomodoro_work_minutes, pomodoro_break_minutes, pomodoro_cycles, current_cycle, pomodoro_phase, phase_ends_at, status, strict_mode, allow_pause, group_id, blocked_domains_json, blocked_apps_json, allowed_domains_json, started_at, ends_at, recovery_code_hash, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, 'focus', ?9, 'active', 1, 0, ?10, ?11, ?12, ?13, ?14, ?15, NULL, ?14)",
+            "INSERT INTO focus_sessions (id, name, mode, duration_minutes, remaining_seconds, pomodoro_work_minutes, pomodoro_break_minutes, pomodoro_cycles, current_cycle, pomodoro_phase, phase_ends_at, status, strict_mode, allow_pause, group_id, blocked_domains_json, blocked_apps_json, allowed_domains_json, started_at, ends_at, recovery_code_hash, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, 'focus', ?9, 'active', ?16, ?17, ?10, ?11, ?12, ?13, ?14, ?15, NULL, ?14)",
             rusqlite::params![
                 id,
                 payload.name,
@@ -131,6 +131,8 @@ pub fn start_focus_session(
                 serde_json::to_string(&payload.allowed_domains).unwrap_or_else(|_| "[]".into()),
                 now.to_rfc3339(),
                 ends_at,
+                if payload.strict_mode { 1_i64 } else { 0_i64 },
+                if payload.allow_pause { 1_i64 } else { 0_i64 },
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -168,11 +170,26 @@ pub fn complete_focus_session(state: State<'_, AppState>, id: String) -> Result<
         }
     }
 
+    let (session_name, planned_minutes, started_at, strict_mode): (String, i64, Option<String>, i64) = conn.query_row(
+        "SELECT name, duration_minutes, started_at, strict_mode FROM focus_sessions WHERE id = ?1",
+        rusqlite::params![id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    ).map_err(|e| e.to_string())?;
+    let now = chrono::Utc::now();
+    let started = started_at.as_deref().and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok()).map(|v| v.with_timezone(&chrono::Utc)).unwrap_or(now);
+    let actual_minutes = ((now - started).num_seconds().max(0) / 60).min(planned_minutes);
+    let blocked_attempts: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM block_events WHERE session_id = ?1",
+        rusqlite::params![id], |r| r.get(0)
+    ).unwrap_or(0);
+    conn.execute(
+        "INSERT OR REPLACE INTO session_history (id, session_name, planned_minutes, actual_minutes, status, strict_mode, blocked_attempts, started_at, ended_at) VALUES (?1, ?2, ?3, ?4, 'completed', ?5, ?6, ?7, ?8)",
+        rusqlite::params![id, session_name, planned_minutes, actual_minutes, strict_mode, blocked_attempts, started.to_rfc3339(), now.to_rfc3339()],
+    ).map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE focus_sessions SET status = 'completed', remaining_seconds = 0, completed_at = ?1 WHERE id = ?2",
-        rusqlite::params![chrono::Utc::now().to_rfc3339(), id],
-    )
-    .map_err(|e| e.to_string())?;
+        rusqlite::params![now.to_rfc3339(), id],
+    ).map_err(|e| e.to_string())?;
     drop(conn);
 
     state.web_blocker.stop_dns_proxy();
@@ -188,12 +205,28 @@ pub fn cancel_focus_session(
     id: String,
     _recovery_code: Option<String>,
 ) -> Result<(), String> {
-    let conn = state.db.lock().expect("SQLite lock");
-    let _ = conn.execute(
-        "INSERT INTO block_events (event_type, target, source_context, session_id, action_taken, created_at) VALUES ('tamper_attempt', 'session_cancel', 'Tauri IPC', ?1, 'Blocked session cancel under Unbreakable Lock', ?2)",
-        rusqlite::params![id, chrono::Utc::now().to_rfc3339()],
-    );
-    Err("Unbreakable lock active: focus sessions cannot be cancelled early.".into())
+    let conn = state.db.lock().map_err(|_| "Database lock unavailable".to_string())?;
+    let (name, planned, started_at, strict_mode): (String, i64, Option<String>, i64) = conn.query_row(
+        "SELECT name, duration_minutes, started_at, strict_mode FROM focus_sessions WHERE id = ?1 AND status IN ('active', 'paused')",
+        rusqlite::params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+    ).map_err(|_| "Active or paused session not found".to_string())?;
+    let now = chrono::Utc::now();
+    let started = started_at.as_deref().and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok()).map(|v| v.with_timezone(&chrono::Utc)).unwrap_or(now);
+    let actual = ((now - started).num_seconds().max(0) / 60).min(planned);
+    let attempts: i64 = conn.query_row("SELECT COUNT(*) FROM block_events WHERE session_id = ?1", rusqlite::params![id], |r| r.get(0)).unwrap_or(0);
+    conn.execute(
+        "INSERT OR REPLACE INTO session_history (id, session_name, planned_minutes, actual_minutes, status, strict_mode, blocked_attempts, started_at, ended_at) VALUES (?1, ?2, ?3, ?4, 'interrupted', ?5, ?6, ?7, ?8)",
+        rusqlite::params![id, name, planned, actual, strict_mode, attempts, started.to_rfc3339(), now.to_rfc3339()],
+    ).map_err(|e| e.to_string())?;
+    conn.execute(
+        "UPDATE focus_sessions SET status = 'cancelled', remaining_seconds = 0, completed_at = ?1 WHERE id = ?2",
+        rusqlite::params![now.to_rfc3339(), id],
+    ).map_err(|e| e.to_string())?;
+    drop(conn);
+    state.web_blocker.stop_dns_proxy();
+    state.app_blocker.stop_process_guard();
+    let _ = restore_windows_hosts();
+    restore_windows_dns(&state.db)
 }
 
 #[tauri::command]
@@ -322,9 +355,14 @@ pub fn toggle_windows_startup(state: State<'_, AppState>, enabled: bool) -> Resu
 
 #[tauri::command]
 pub fn emergency_restore_network(state: State<'_, AppState>) -> Result<(), String> {
-    if reconcile_active_session(&state.db).is_some() {
-        return Err("Cannot restore network DNS while a focus session is locked and active.".into());
-    }
+    // Always provide a user-controlled recovery path, including during a strict session.
+    let conn = state.db.lock().map_err(|_| "Database lock unavailable".to_string())?;
+    let now = chrono::Utc::now().to_rfc3339();
+    conn.execute(
+        "UPDATE focus_sessions SET status = 'cancelled', remaining_seconds = 0, completed_at = ?1 WHERE status IN ('active', 'paused')",
+        rusqlite::params![now],
+    ).map_err(|e| e.to_string())?;
+    drop(conn);
     state.web_blocker.stop_dns_proxy();
     state.app_blocker.stop_process_guard();
     let _ = restore_windows_hosts();
