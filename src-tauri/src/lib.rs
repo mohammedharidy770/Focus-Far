@@ -57,6 +57,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_runtime_state,
             commands::start_focus_session,
+            commands::pause_focus_session,
+            commands::resume_focus_session,
+            commands::get_session_history,
+            commands::get_categories,
+            commands::get_blocked_domains,
             commands::complete_focus_session,
             commands::cancel_focus_session,
             commands::evaluate_domain_rule,
