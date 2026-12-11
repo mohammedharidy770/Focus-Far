@@ -1,3 +1,5 @@
+import { webPreviewRequest } from './webPreview';
+
 import type {
   AllowedDomainRecord,
   AppSettings,
@@ -32,14 +34,20 @@ async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
 }
 
 async function apiJson<T>(url: string, options?: RequestInit): Promise<T> {
+  // GitHub Pages is a static host: browser preview uses localStorage instead of
+  // requesting an API that does not exist. Native Windows builds use Tauri commands.
+  if (!isTauriDesktop()) return webPreviewRequest<T>(url, options);
+
   const res = await fetch(url, {
     headers: { 'Content-Type': 'application/json' },
     ...options,
   });
-  const data = await res.json();
+  const contentType = res.headers.get('content-type') ?? '';
+  const data = contentType.includes('application/json') ? await res.json() : null;
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    throw new Error(data?.error || `Request failed (${res.status})`);
   }
+  if (data === null) throw new Error('The server returned a non-JSON response.');
   return data as T;
 }
 
