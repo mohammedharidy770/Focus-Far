@@ -6,6 +6,8 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // GitHub Pages serves this repository under /Focus-Far/; local/Tauri builds use relative assets.
+    base: process.env.DEPLOY_TARGET === 'github-pages' ? '/Focus-Far/' : './',
     plugins: [
       react(),
       tailwindcss(),
