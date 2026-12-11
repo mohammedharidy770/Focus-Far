@@ -244,6 +244,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
   return (
     <div className="relative z-10 mx-auto flex min-h-[calc(100vh-92px)] w-full max-w-[1360px] flex-col justify-between gap-6 px-4 sm:px-6 py-5">
+      {runtime?.runtime === 'web_engine_preview' && (
+        <div role="status" className="border border-[#D46A34]/40 bg-[#0B100D]/90 px-4 py-3 text-xs leading-relaxed text-[#E8E4D7]">
+          <span className="font-semibold text-[#D46A34]">{language === 'ar' ? 'وضع معاينة المتصفح' : 'BROWSER PREVIEW'}</span>
+          <span className="ms-2">{language === 'ar' ? 'البيانات والإعدادات تُحفظ في هذا المتصفح فقط. الحظر الفعلي للمواقع والتطبيقات غير متاح من رابط GitHub Pages؛ استخدم تطبيق Windows المثبّت لتفعيل حماية النظام.' : 'Settings and lists are saved in this browser only. Website and application enforcement is not available on GitHub Pages; install the Windows desktop app for system protection.'}</span>
+        </div>
+      )}
       {/* Top Spatial Controls Row */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 text-xs text-[#E8E4D7]/90">
