@@ -163,7 +163,7 @@ function json<T>(value:T):T { return value; }
 export async function webPreviewRequest<T>(url: string, options?: RequestInit): Promise<T> {
   const s=readState();
   const method=(options?.method ?? 'GET').toUpperCase();
-  const path=new URL(url,window.location.origin).pathname.replace(/\\/$/,'');
+  const path=new URL(url,window.location.origin).pathname.replace(/\/$/,'');
   const body=parseBody(options);
   const parts=path.split('/').filter(Boolean);
   const id=parts[2] ?? '';
@@ -182,7 +182,7 @@ export async function webPreviewRequest<T>(url: string, options?: RequestInit): 
   }
   if (method==='GET' && path==='/api/domains') return json([...s.domains].reverse() as T);
   if (method==='POST' && path==='/api/domains') {
-    const domain=String(body.domain??'').trim().toLowerCase().replace(/^https?:\\/\\//,'').replace(/\\/$/,'');
+    const domain=String(body.domain??'').trim().toLowerCase().replace(/^https?:\/\//,'').replace(/\/$/,'');
     if(!domain || !domain.includes('.')) throw new Error('Enter a valid domain name.');
     if(s.domains.some(x=>x.domain===domain)) throw new Error('This domain is already in the blocklist.');
     s.domains.push({id:s.nextDomainId++,domain,category_id:body.category_id??'custom',match_type:body.match_type??'subdomain',enabled:true,rule_scope:body.rule_scope??'persistent',group_id:body.group_id??null,notes:body.notes??'',created_at:stamp});
