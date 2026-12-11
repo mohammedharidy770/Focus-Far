@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react';
 import { TopBar } from './components/TopBar';
 import { OverviewPage } from './pages/OverviewPage';
-import { focusBridge } from './services/bridge';
+import { focusBridge, isTauriDesktop } from './services/bridge';
 import type {
   ActivePage,
   AllowedDomainRecord,
@@ -68,7 +68,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   backup_dns_secondary: '8.8.8.8',
 };
 
-export default function App() {
+function FocusFarApp() {
   const [activePage, setActivePage] = useState<ActivePage>('overview');
   const [runtime, setRuntime] = useState<RuntimeProtectionState | null>(null);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
@@ -481,4 +481,41 @@ export default function App() {
       </main>
     </div>
   );
+}
+
+
+function DesktopDownloadGate() {
+  return (
+    <main className="relative min-h-screen overflow-hidden bg-[#0B100D] text-[#E8E4D7] flex items-center justify-center px-6 py-16">
+      <div className="pointer-events-none absolute inset-0 topo-contours opacity-70" aria-hidden="true" />
+      <div className="pointer-events-none absolute inset-0 tactical-grain opacity-40" aria-hidden="true" />
+      <section className="relative z-10 w-full max-w-3xl text-center">
+        <div className="mx-auto mb-8 flex h-16 w-16 items-center justify-center border border-[#D46A34]/50 bg-[#D46A34]/10 text-2xl font-bold text-[#D46A34]">FF</div>
+        <p className="mb-4 font-mono-tabular text-xs tracking-[0.35em] text-[#D46A34]">FOCUS FAR / WINDOWS DESKTOP</p>
+        <h1 className="font-display text-5xl font-bold tracking-wide sm:text-7xl">FOCUS FAR</h1>
+        <p className="mx-auto mt-6 max-w-xl text-base leading-8 text-[#C8B995] sm:text-lg">
+          بيئة تركيز حقيقية على Windows. تحكّم في المواقع والتطبيقات، نظّم جلساتك، وتابع تقدمك من تطبيق سطح المكتب.
+        </p>
+        <div className="mx-auto mt-10 flex max-w-md flex-col gap-3">
+          <a
+            href="https://github.com/mohammedharidy770/Focus-Far/actions/runs/48884362393"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-h-14 items-center justify-center gap-3 bg-[#D46A34] px-7 py-4 text-sm font-bold tracking-wide text-[#0B100D] transition-colors hover:bg-[#E47A43]"
+          >
+            تحميل تطبيق Windows <span aria-hidden="true">↓</span>
+          </a>
+          <p className="text-xs leading-6 text-[#858A80]">افتح صفحة التنزيل، ثم حمّل ملف Focus-Far-Windows-Installers من قسم Artifacts.</p>
+        </div>
+        <div className="mt-12 border-t border-[#C8B995]/15 pt-6 text-xs text-[#858A80]">
+          <p>هذه نسخة المتصفح التعريفية. لتشغيل الحماية وإدارة الجلسات، ثبّت تطبيق Windows وافتحه.</p>
+          <p className="mt-2 font-mono-tabular">VERSION 1.0.0 · WINDOWS 10 / 11</p>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+export default function App() {
+  return isTauriDesktop() ? <FocusFarApp /> : <DesktopDownloadGate />;
 }
