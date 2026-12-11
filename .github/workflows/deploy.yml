@@ -38,7 +38,12 @@ jobs:
         run: npm run build
 
       - name: Verify build output
-        run: test -f dist/index.html && test -f dist/favicon.svg
+        run: |
+          test -f dist/index.html
+          test -f dist/favicon.svg
+          ! grep -q 'src/main.tsx' dist/index.html
+          ! grep -q '%BASE_URL%' dist/index.html
+          grep -q 'assets/' dist/index.html
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
