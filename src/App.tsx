@@ -90,17 +90,19 @@ function FocusFarApp() {
   const prevGoalMetRef = useRef(false);
 
   const loadAll = useCallback(async () => {
-    const [rt, st, cats, doms, allows, apps, grps, schs, msn, stat] = await Promise.all([
-      focusBridge.getRuntimeState(),
-      focusBridge.getSettings(),
-      focusBridge.getCategories(),
-      focusBridge.getBlockedDomains(),
-      focusBridge.getAllowlist(),
-      focusBridge.getApplications(),
-      focusBridge.getAppGroups(),
-      focusBridge.getSchedules(),
-      focusBridge.getMissions(),
-      focusBridge.getStatistics(),
+    // Runtime state is the only required startup dependency. Optional modules may
+    // be unavailable in older native builds; they must not blank the entire app.
+    const rt = await focusBridge.getRuntimeState();
+    const [st, cats, doms, allows, apps, grps, schs, msn, stat] = await Promise.all([
+      focusBridge.getSettings().catch(() => DEFAULT_SETTINGS),
+      focusBridge.getCategories().catch(() => []),
+      focusBridge.getBlockedDomains().catch(() => []),
+      focusBridge.getAllowlist().catch(() => []),
+      focusBridge.getApplications().catch(() => []),
+      focusBridge.getAppGroups().catch(() => []),
+      focusBridge.getSchedules().catch(() => []),
+      focusBridge.getMissions().catch(() => []),
+      focusBridge.getStatistics().catch(() => null),
     ]);
     setRuntime(rt);
     setSettings(st);
@@ -112,7 +114,7 @@ function FocusFarApp() {
     setSchedules(schs);
     setMissions(msn);
     setStats(stat);
-    prevGoalMetRef.current = rt.today_focus_minutes >= rt.daily_goal_minutes;
+    prevGoalMetRef.current = (rt.today_focus_minutes ?? 0) >= (rt.daily_goal_minutes ?? st.daily_goal_minutes);
 
     if (rt.active_session) {
       setRemainingSeconds(rt.active_session.remaining_seconds);
