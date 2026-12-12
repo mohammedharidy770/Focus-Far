@@ -22,7 +22,10 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let app_data = app.path().app_data_dir()?;
-            let db_pool = init_database(app_data).expect("Failed initializing Focus Far SQLite DB");
+            let db_pool = init_database(app_data).map_err(|error| {
+                eprintln!("Focus Far database initialization failed: {error}");
+                std::io::Error::other(format!("Database initialization failed: {error}"))
+            })?;
             let web_blocker = WebsiteBlockingEngine::new();
             let app_blocker = ApplicationBlockingEngine::new();
 
