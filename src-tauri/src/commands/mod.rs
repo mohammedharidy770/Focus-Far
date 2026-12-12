@@ -450,3 +450,81 @@ pub fn emergency_restore_network(state: State<'_, AppState>) -> Result<(), Strin
     let _ = restore_windows_hosts();
     restore_windows_dns(&state.db)
 }
+
+
+#[tauri::command]
+pub fn get_app_groups(state: State<'_, AppState>) -> Result<Vec<serde_json::Value>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let mut stmt = conn.prepare("SELECT id, name, name_ar, description, is_predefined, enabled FROM application_groups ORDER BY is_predefined DESC, name ASC")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt.query_map([], |r| Ok(serde_json::json!({
+        "id": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)?,
+        "name_ar": r.get::<_, String>(2)?, "description": r.get::<_, String>(3)?,
+        "is_predefined": r.get::<_, i64>(4)? == 1, "enabled": r.get::<_, i64>(5)? == 1
+    }))).map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_blocked_applications(state: State<'_, AppState>) -> Result<Vec<serde_json::Value>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let mut stmt = conn.prepare("SELECT id, name, executable, install_path, category, group_id, enabled, is_custom, created_at FROM blocked_applications ORDER BY name COLLATE NOCASE ASC")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt.query_map([], |r| Ok(serde_json::json!({
+        "id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?,
+        "executable": r.get::<_, String>(2)?, "install_path": r.get::<_, String>(3)?,
+        "category": r.get::<_, String>(4)?, "group_id": r.get::<_, Option<String>>(5)?,
+        "enabled": r.get::<_, i64>(6)? == 1, "is_custom": r.get::<_, i64>(7)? == 1,
+        "created_at": r.get::<_, String>(8)?
+    }))).map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_schedules(state: State<'_, AppState>) -> Result<Vec<serde_json::Value>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let mut stmt = conn.prepare("SELECT id, name, recurrence, days_json, start_time, end_time, strict_mode, group_id, enabled, last_triggered_date, created_at FROM schedules ORDER BY created_at DESC")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt.query_map([], |r| {
+        let days: String = r.get(3)?;
+        Ok(serde_json::json!({
+            "id": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)?,
+            "recurrence": r.get::<_, String>(2)?,
+            "days": serde_json::from_str::<Vec<i64>>(&days).unwrap_or_default(),
+            "start_time": r.get::<_, String>(4)?, "end_time": r.get::<_, String>(5)?,
+            "strict_mode": r.get::<_, i64>(6)? == 1, "group_id": r.get::<_, Option<String>>(7)?,
+            "enabled": r.get::<_, i64>(8)? == 1, "last_triggered_date": r.get::<_, Option<String>>(9)?,
+            "created_at": r.get::<_, String>(10)?
+        }))
+    }).map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_statistics(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let total_minutes: i64 = conn.query_row("SELECT COALESCE(SUM(actual_minutes), 0) FROM session_history", [], |r| r.get(0)).unwrap_or(0);
+    let completed: i64 = conn.query_row("SELECT COUNT(*) FROM session_history WHERE status = 'completed'", [], |r| r.get(0)).unwrap_or(0);
+    let interrupted: i64 = conn.query_row("SELECT COUNT(*) FROM session_history WHERE status = 'interrupted'", [], |r| r.get(0)).unwrap_or(0);
+    let blocked_attempts: i64 = conn.query_row("SELECT COUNT(*) FROM block_events", [], |r| r.get(0)).unwrap_or(0);
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let today_minutes: i64 = conn.query_row("SELECT COALESCE(SUM(actual_minutes), 0) FROM session_history WHERE substr(ended_at, 1, 10) = ?1", [&today], |r| r.get(0)).unwrap_or(0);
+    let goal: i64 = read_setting(&conn, "daily_goal_minutes", "120").parse().unwrap_or(120);
+    Ok(serde_json::json!({
+        "total_focus_hours": total_minutes as f64 / 60.0,
+        "total_focus_minutes": total_minutes,
+        "today_focus_minutes": today_minutes,
+        "weekly_focus_minutes": total_minutes,
+        "daily_goal_minutes": goal,
+        "completed_sessions": completed,
+        "interrupted_sessions": interrupted,
+        "blocked_attempts": blocked_attempts,
+        "focus_streak_days": 0,
+        "xp_points": completed * 50,
+        "rank_key": "recruit",
+        "daily_series": [],
+        "top_blocked_websites": [],
+        "top_blocked_apps": [],
+        "recent_events": []
+    }))
+}
