@@ -80,6 +80,7 @@ function FocusFarApp() {
   const [schedules, setSchedules] = useState<ScheduleRecord[]>([]);
   const [missions, setMissions] = useState<FocusMissionRecord[]>([]);
   const [stats, setStats] = useState<StatisticsSummary | null>(null);
+  const [startupError, setStartupError] = useState<string | null>(null);
 
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [phaseRemainingSeconds, setPhaseRemainingSeconds] = useState(0);
@@ -93,6 +94,7 @@ function FocusFarApp() {
     // Runtime state is the only required startup dependency. Optional modules may
     // be unavailable in older native builds; they must not blank the entire app.
     const rt = await focusBridge.getRuntimeState();
+    setStartupError(null);
     const [st, cats, doms, allows, apps, grps, schs, msn, stat] = await Promise.all([
       focusBridge.getSettings().catch(() => DEFAULT_SETTINGS),
       focusBridge.getCategories().catch(() => []),
@@ -126,7 +128,11 @@ function FocusFarApp() {
   }, []);
 
   useEffect(() => {
-    loadAll();
+    loadAll().catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      setStartupError(message || 'Unknown startup error');
+      console.error('[Focus Far] Startup initialization failed:', error);
+    });
     const poll = setInterval(() => {
       if (document.hidden) return;
       focusBridge
@@ -319,6 +325,26 @@ function FocusFarApp() {
           }}
           aria-hidden="true"
         />
+      )}
+
+      {startupError && (
+        <div
+          role="alert"
+          className="relative z-30 mx-auto mt-4 w-[min(94%,900px)] border border-[#D46A34]/50 bg-[#1A1712] px-4 py-3 text-sm text-[#E8E4D7]"
+        >
+          <p className="font-semibold text-[#E7A16E]">Focus Far could not finish loading.</p>
+          <p className="mt-1 break-words text-xs text-[#C8B995]">{startupError}</p>
+          <button
+            type="button"
+            onClick={() => loadAll().catch((error: unknown) => {
+              const message = error instanceof Error ? error.message : String(error);
+              setStartupError(message || 'Unknown startup error');
+            })}
+            className="mt-3 border border-[#D46A34]/50 px-3 py-1.5 text-xs hover:bg-[#D46A34]/10"
+          >
+            Retry
+          </button>
+        </div>
       )}
 
       <TopBar
