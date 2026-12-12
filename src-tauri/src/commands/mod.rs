@@ -11,6 +11,88 @@ use serde::{Deserialize, Serialize};
 use std::sync::atomic::Ordering;
 use tauri::State;
 
+
+fn read_setting(conn: &rusqlite::Connection, key: &str, fallback: &str) -> String {
+    conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| row.get(0))
+        .unwrap_or_else(|_| fallback.to_string())
+}
+
+#[tauri::command]
+pub fn get_settings(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let bool_value = |key: &str, fallback: bool| -> bool {
+        read_setting(&conn, key, if fallback { "true" } else { "false" }) == "true"
+    };
+    let int_value = |key: &str, fallback: i64| -> i64 {
+        read_setting(&conn, key, &fallback.to_string()).parse().unwrap_or(fallback)
+    };
+    let float_value = |key: &str, fallback: f64| -> f64 {
+        read_setting(&conn, key, &fallback.to_string()).parse().unwrap_or(fallback)
+    };
+    Ok(serde_json::json!({
+        "language": read_setting(&conn, "language", "en"),
+        "numeral_system": read_setting(&conn, "numeral_system", "en"),
+        "render_quality": read_setting(&conn, "render_quality", "auto"),
+        "island_lighting": read_setting(&conn, "island_lighting", "auto"),
+        "notifications_enabled": bool_value("notifications_enabled", true),
+        "sound_alerts_enabled": bool_value("sound_alerts_enabled", true),
+        "ambient_sound": read_setting(&conn, "ambient_sound", "off"),
+        "ambient_volume": float_value("ambient_volume", 0.35),
+        "daily_goal_minutes": int_value("daily_goal_minutes", 120),
+        "block_short_form_feeds": bool_value("block_short_form_feeds", true),
+        "youtube_edu_mode": bool_value("youtube_edu_mode", false),
+        "block_doh_endpoints": bool_value("block_doh_endpoints", true),
+        "launch_on_startup": bool_value("launch_on_startup", false),
+        "minimize_to_tray": bool_value("minimize_to_tray", true),
+        "dns_proxy_port": int_value("dns_proxy_port", 53),
+        "ipv6_blocking": bool_value("ipv6_blocking", true),
+        "flush_dns_on_start": bool_value("flush_dns_on_start", true),
+        "process_poll_interval_ms": int_value("process_poll_interval_ms", 1500),
+        "strict_prevent_close": bool_value("strict_prevent_close", true),
+        "backup_dns_primary": read_setting(&conn, "backup_dns_primary", "1.1.1.1"),
+        "backup_dns_secondary": read_setting(&conn, "backup_dns_secondary", "8.8.8.8")
+    }))
+}
+
+#[tauri::command]
+pub fn update_settings(
+    state: State<'_, AppState>,
+    patch: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let object = patch.as_object().ok_or("Settings patch must be an object")?;
+    let now = chrono::Utc::now().to_rfc3339();
+    for (key, value) in object {
+        let encoded = match value {
+            serde_json::Value::String(v) => v.clone(),
+            serde_json::Value::Bool(v) => v.to_string(),
+            serde_json::Value::Number(v) => v.to_string(),
+            _ => continue,
+        };
+        conn.execute(
+            "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            rusqlite::params![key, encoded, now],
+        ).map_err(|e| e.to_string())?;
+    }
+    drop(conn);
+    get_settings(state)
+}
+
+#[tauri::command]
+pub fn get_allowed_domains(state: State<'_, AppState>) -> Result<Vec<serde_json::Value>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    let mut stmt = conn.prepare("SELECT id, domain, notes, enabled, created_at FROM allowed_domains ORDER BY domain ASC")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt.query_map([], |r| Ok(serde_json::json!({
+        "id": r.get::<_, i64>(0)?,
+        "domain": r.get::<_, String>(1)?,
+        "notes": r.get::<_, String>(2)?,
+        "enabled": r.get::<_, i64>(3)? == 1,
+        "created_at": r.get::<_, String>(4)?
+    }))).map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
 pub struct AppState {
     pub db: DbPool,
     pub web_blocker: WebsiteBlockingEngine,
